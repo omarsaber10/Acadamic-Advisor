@@ -1,0 +1,16 @@
+streamlit>=1.37
+fastapi>=0.115
+uvicorn[standard]>=0.30
+PyJWT>=2.9
+pandas
+numpy
+python-dotenv
+psycopg[binary]>=3.1
+langgraph
+langchain-core
+# --- pick the one matching ADVISOR_LLM_PROVIDER (the app also works without any model, with fallback answers) ---
+langchain-openai          # providers "groq", "openrouter", "openai" (OpenAI-compatible APIs)
+langchain-google-genai    # provider "gemini"
+# langchain-anthropic       # provider "anthropic"
+# langchain-ollama          # provider "ollama"
+# sentence-transformers     # only for `python setup_db.py --embeddings`

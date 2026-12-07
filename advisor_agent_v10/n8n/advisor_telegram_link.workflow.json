@@ -1,0 +1,185 @@
+{
+  "name": "Academic Advisor - Telegram account linking",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "bf8006ca-9b84-5ff1-890b-650b227d3e70",
+      "name": "Telegram /start",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "advisorTelegram01",
+          "name": "Advisor Telegram Bot"
+        }
+      },
+      "webhookId": "advisor-telegram-trigger"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "t1",
+              "leftValue": "={{ $json.message.text }}",
+              "rightValue": "/start ",
+              "operator": {
+                "type": "string",
+                "operation": "startsWith"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "10a4745a-cdf6-5dfd-92f1-6e5cb39f335a",
+      "name": "Is /start <token>?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/api/v1/telegram/complete-link",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Key",
+              "value": "PASTE_API_INTERNAL_KEY_HERE"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ token: $json.message.text.split(' ')[1], telegram_chat_id: String($json.message.chat.id), telegram_username: $json.message.from.username || null }) }}",
+        "options": {}
+      },
+      "id": "e301bfae-a605-5375-93a3-11f8ecfcb161",
+      "name": "Complete link",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        -80
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram /start').item.json.message.chat.id }}",
+        "text": "✅ تم ربط حسابك بالمرشد الأكاديمي. هتوصلك تنبيهات المقاعد هنا.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "b7586550-441c-5c0a-94d8-66ef8f7b9645",
+      "name": "Reply linked",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        680,
+        -160
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "advisorTelegram01",
+          "name": "Advisor Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram /start').item.json.message.chat.id }}",
+        "text": "❌ رابط الربط غير صالح أو انتهت صلاحيته. أنشئ رابطًا جديدًا من صفحة التنبيهات.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "fe8e1ab6-25b7-5283-9426-3b499a9c713a",
+      "name": "Reply failed",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        680,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "advisorTelegram01",
+          "name": "Advisor Telegram Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram /start": {
+      "main": [
+        [
+          {
+            "node": "Is /start <token>?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is /start <token>?": {
+      "main": [
+        [
+          {
+            "node": "Complete link",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Complete link": {
+      "main": [
+        [
+          {
+            "node": "Reply linked",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "id": "AdvisorTgLink01",
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

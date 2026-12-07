@@ -1,0 +1,111 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: advisor_password
+      POSTGRES_DB: advisor
+    ports:
+      - "5433:5432"
+    volumes:
+      - advisor_postgres_data:/var/lib/postgresql/data
+      # Fresh-database order: schema -> catalog -> students -> registration workflow.
+      # schema.sql already contains the v5 section tables, and seed_students.sql already
+      # creates the synthetic sections/times. The v4->v5 migration is mounted below for
+      # reference/upgrade use, but intentionally not auto-executed on a fresh v5 database.
+      - ./schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./seed_catalog.sql:/docker-entrypoint-initdb.d/02_seed_catalog.sql:ro
+      - ./seed_students.sql:/docker-entrypoint-initdb.d/03_seed_students.sql:ro
+      - ./migration_v6_registration_exceptions.sql:/docker-entrypoint-initdb.d/04_migration_v6_registration_exceptions.sql:ro
+      - ./migration_v7_load_rules_demo.sql:/docker-entrypoint-initdb.d/05_migration_v7_load_rules_demo.sql:ro
+      - ./migration_v8_seat_alerts.sql:/docker-entrypoint-initdb.d/06_migration_v8_seat_alerts.sql:ro
+      - ./migration_v9_monitoring_email.sql:/docker-entrypoint-initdb.d/07_migration_v9_monitoring_email.sql:ro
+      - ./migration_v5_sections.sql:/opt/sql/migration_v5_sections.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d advisor"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://postgres:advisor_password@db:5432/advisor
+      BYLAWS_INDEX_DIR: /app/data/bylaws_index
+      BYLAWS_TEXT_PATH: /app/data/bylaws.txt
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8501:8501"
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://postgres:advisor_password@db:5432/advisor
+      BYLAWS_INDEX_DIR: /app/data/bylaws_index
+      BYLAWS_TEXT_PATH: /app/data/bylaws.txt
+      API_JWT_SECRET: ${API_JWT_SECRET:?Set API_JWT_SECRET in .env}
+      API_INTERNAL_KEY: ${API_INTERNAL_KEY:?Set API_INTERNAL_KEY in .env}
+      # event-driven path: the API pings n8n as soon as seats are freed (the 1-minute poll is the safety net)
+      N8N_SEAT_EVENT_WEBHOOK_URL: http://n8n:5678/webhook/advisor-seat-event
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail http://127.0.0.1:8000/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # NEXT_PUBLIC_* values are baked in at BUILD time; this is the URL the *browser* uses.
+        NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
+    depends_on:
+      - api
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+
+  # Proactive monitoring scheduler. Open http://localhost:5678, create the owner account, import
+  # n8n/advisor_seat_monitoring.workflow.json, set the SMTP credential, then Activate (see MONITORING_N8N.md).
+  n8n:
+    image: n8nio/n8n:latest
+    environment:
+      GENERIC_TIMEZONE: Africa/Cairo
+      TZ: Africa/Cairo
+      N8N_SECURE_COOKIE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      WEBHOOK_URL: http://localhost:5678/
+    ports:
+      - "5678:5678"
+    volumes:
+      - advisor_n8n_data:/home/node/.n8n
+      - ./n8n:/workflows:ro
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  advisor_postgres_data:
+  advisor_n8n_data:
